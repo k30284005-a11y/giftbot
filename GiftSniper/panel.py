@@ -25,7 +25,7 @@ def kb(rows):
 HOME=kb([[('▶️ Yoqish','on'),('⏹ O‘chirish','off')],[('⚙️ Sozlamalar','settings')],[('📊 Holat','status'),('🧾 Tarix','history')]])
 BACK=kb([[('⬅️ Menyu','home')]])
 LABELS={'interval':'Tekshirish oralig‘i (soniya)','hours':'Ish vaqti (soat)','budget':'MAX_SARF','limit':'MAX_SOTIB_OLISH_SONI','add':'Kolleksiya qo‘shish','remove':'Kolleksiya o‘chirish','price':'Maksimal narx','filter':'Model/fon/pattern/raqam filtri'}
-PROMPTS={'add':'Gift ID, narx va nomni | bilan ajrating. Masalan: 123456789 | 500 | Lol Pop','remove':'Kolleksiya ID sini yuboring','price':'ID va narx: 123456789 | 500','filter':'ID | JSON. Masalan: 123456789 | {"model": ["Blue"], "max_num": 1000}. Bo‘sh ro‘yxat — filtr yo‘q.'}
+PROMPTS={'hours':'Ish vaqti soatda (0 — cheksiz 24/7 ishlash, masalan: 0 yoki 12)','add':'Gift ID, narx va nomni | bilan ajrating. Masalan: 123456789 | 500 | Lol Pop','remove':'Kolleksiya ID sini yuboring','price':'ID va narx: 123456789 | 500','filter':'ID | JSON. Masalan: 123456789 | {"model": ["Blue"], "max_num": 1000}. Bo‘sh ro‘yxat — filtr yo‘q.'}
 
 def build(sniper, history):
     router=Router()
@@ -35,7 +35,8 @@ def build(sniper, history):
     lock=asyncio.Lock()
     def settings_text(s):
         cols='\n'.join(f'{k}: {v.get("name",k)} — {v["max_price"]} Stars' for k,v in s['collections'].items()) or 'Kolleksiya yo‘q'
-        return f'⚙️ Sozlamalar\nRejim: {"TEST" if s["test"] else "HAQIQIY"}\nInterval: {s["interval"]} s\nVaqt: {s["hours"]} soat\nSarf: {s["budget"]}\nXarid soni: {s["limit"]}\n\n{cols}'
+        hrs='Cheksiz (24/7)' if s['hours']==0 else f'{s["hours"]} soat'
+        return f'⚙️ Sozlamalar\nRejim: {"TEST" if s["test"] else "HAQIQIY"}\nInterval: {s["interval"]} s\nVaqt: {hrs}\nSarf: {s["budget"]}\nXarid soni: {s["limit"]}\n\n{cols}'
     def settings_kb():
         return kb([[(v,'edit:'+k)] for k,v in LABELS.items()]+[[('🔎 Gift ID katalogi','catalog')],[('🧪 TEST / HAQIQIY','mode')],[('⬅️ Orqaga','home')]])
     @router.message(CommandStart())

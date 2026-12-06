@@ -12,25 +12,32 @@ class Sniper:
         self.stop_event = asyncio.Event()
         self.balance = None
         self.found = self.bought = self.spent = 0
-        self.deadline = 0
+        self.deadline = None
         self.mode = True
     @property
     def running(self): return self.task is not None and not self.task.done()
     def status(self):
-        return f'Holat: {"Ishlamoqda" if self.running else "O‘chirilgan"}\nBalans: {self.balance if self.balance is not None else "Noma’lum"}\nQolgan vaqt: {max(0,int(self.deadline-time.monotonic())) if self.running else 0} soniya\nTopildi: {self.found}\nXarid: {self.bought}\nSarf: {self.spent} Stars\nRejim: {"TEST" if self.mode else "HAQIQIY"}'
+        if not self.running:
+            rem = '0 soniya'
+        elif self.deadline is None:
+            rem = 'Cheksiz (24/7)'
+        else:
+            rem = f'{max(0,int(self.deadline-time.monotonic()))} soniya'
+        return f'Holat: {"Ishlamoqda" if self.running else "O‘chirilgan"}\nBalans: {self.balance if self.balance is not None else "Noma’lum"}\nQolgan vaqt: {rem}\nTopildi: {self.found}\nXarid: {self.bought}\nSarf: {self.spent} Stars\nRejim: {"TEST" if self.mode else "HAQIQIY"}'
     def start(self,s):
         if self.running: return 'Allaqachon ishlamoqda'
         if not s['collections']: return 'Avval kolleksiya qo‘shing'
         if not s['test'] and self.history.uncertain(): return 'Noaniq xarid mavjud. SQLite tarixini Telegram bilan tekshiring.'
         self.stop_event = asyncio.Event()
         self.mode = s['test']; self.found = self.bought = self.spent = 0
-        self.deadline = time.monotonic()+s['hours']*3600
+        self.deadline = (time.monotonic()+s['hours']*3600) if s['hours'] > 0 else None
         self.task = asyncio.create_task(self.run(copy.deepcopy(s)))
         return 'Sniper yoqildi'
     async def stop(self):
         self.stop_event.set()
         if self.running: await self.task
     async def pause(self,t):
+        if t <= 0: return
         try: await asyncio.wait_for(self.stop_event.wait(),t)
         except asyncio.TimeoutError: pass
     async def scan(self,gid,rule,seen,sem,test):
@@ -47,16 +54,21 @@ class Sniper:
                 offset=page.next_offset
             return rule.get('name',gid),found,pages,scanned,prices,time.monotonic()-started
     async def run(self,s):
-        timer = asyncio.get_running_loop().call_later(s['hours']*3600,self.stop_event.set)
-        seen=set(); cancelled_notified=set(); failures=0; reason='Vaqt tugadi yoki o‘chirildi'
+        timer = asyncio.get_running_loop().call_later(s['hours']*3600,self.stop_event.set) if s['hours'] > 0 else None
+        seen=set(); cancelled_notified=set(); failures=0; cycle_idx=0; reason='Vaqt tugadi yoki o‘chirildi'
         try:
             self.balance=await self.market.balance(self.stop_event)
             await self.notify.send('Sniper boshlandi\n'+self.status()+f'\nLimit: {s["budget"]} Stars / {s["limit"]} dona')
             sem=asyncio.Semaphore(max(1,min(30,int(s.get('parallel',10)))))
+            base_items=list(s['collections'].items())
             while not self.stop_event.is_set():
                 try:
+                    await self.market.wait_ready(self.stop_event)
                     cycle=time.monotonic(); batch=[]; selected=None; errs=[]; ok=0; listings=0; cheapest=[]
-                    tasks=[asyncio.create_task(self.scan(gid,rule,seen,sem,s['test'])) for gid,rule in s['collections'].items()]
+                    shift=cycle_idx % len(base_items)
+                    ordered=base_items[shift:]+base_items[:shift]
+                    cycle_idx+=1
+                    tasks=[asyncio.create_task(self.scan(gid,rule,seen,sem,s['test'])) for gid,rule in ordered]
                     try:
                         for fut in asyncio.as_completed(tasks):
                             try: name,found,pages,scanned,prices,dt=await fut
@@ -114,11 +126,12 @@ class Sniper:
                 except Stopped: break
                 except UncertainPayment as e: reason=f'To‘lov noaniq, qayta yuborilmaydi: {e}'; break
                 except Exception as e:
-                    failures+=1; logging.exception('Kuzatuv xatosi')
-                    if failures>=5: reason='Ketma-ket 5 xato'; break
-                    await self.pause(max(3,s['interval']))
+                    failures+=1; logging.exception('Kuzatuv xatosi (%s/15)',failures)
+                    if failures>=15: reason='Ketma-ket 15 xato'; break
+                    await self.pause(min(30,max(3,s['interval'])*min(failures,5)))
         except Stopped: pass
         except Exception as e: reason=f'Ishga tushirish xatosi: {type(e).__name__}'; logging.exception(reason)
         finally:
-            timer.cancel(); self.stop_event.set()
+            if timer: timer.cancel()
+            self.stop_event.set()
             await self.notify.send(f'Sniper to‘xtadi: {reason}\nTopildi: {self.found}; Xarid: {self.bought}; Sarf: {self.spent} Stars')
