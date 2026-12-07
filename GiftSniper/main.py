@@ -28,7 +28,7 @@ async def main():
                 if await ec.is_user_authorized():
                     extra_clients.append(ec)
                 else:
-                    logging.warning('Qo‘shimcha sessiya #%s avtorizatsiyadan o‘tmagan, o‘tkazib yuborildi', idx)
+                    logging.warning('Qo‘shimcha sessiya #%s avtorizatsatsiyadan o‘tmagan, o‘tkazib yuborildi', idx)
                     await ec.disconnect()
             except Exception:
                 logging.exception('Qo‘shimcha sessiya #%s ulanmadi', idx)
